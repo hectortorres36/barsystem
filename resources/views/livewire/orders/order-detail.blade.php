@@ -47,9 +47,19 @@
                     <svg class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z"/>
                     </svg>
-                    <input wire:model.live.debounce.300ms="searchProduct" type="text"
+                    <input id="product-search"
+                           wire:model.live.debounce.300ms="searchProduct" type="text"
                            placeholder="Buscar producto..."
-                           class="w-full border border-gray-200 rounded-xl pl-9 pr-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 bg-gray-50">
+                           class="w-full border border-gray-200 rounded-xl pl-9 pr-9 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-400 bg-gray-50"
+                           x-on:product-added.window="$el.focus()">
+                    @if($searchProduct)
+                    <button wire:click="$set('searchProduct', '')"
+                            class="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/>
+                        </svg>
+                    </button>
+                    @endif
                 </div>
             </div>
 
@@ -73,14 +83,19 @@
             <div class="flex-1 overflow-y-auto p-4">
                 @php
                     $icons = [
-                        'cervezas'            => '🍺',
-                        'tragos'              => '🥃',
-                        'bocas'               => '🍟',
-                        'platos fuertes'      => '🍽️',
-                        'postres'             => '🍮',
-                        'entradas'            => '🥗',
-                        'bebidas sin alcohol' => '🥤',
-                        'licores'             => '🍾',
+                        'entradas'             => '🥣',
+                        'pizzas'               => '🍕',
+                        'bocas'                => '🌮',
+                        'para compartir'       => '🍽️',
+                        'platos fuertes'       => '🍛',
+                        'extras'               => '➕',
+                        'cervezas nacionales'  => '🍺',
+                        'cervezas extranjeras' => '🍻',
+                        'tragos'               => '🍹',
+                        'shots'                => '🥃',
+                        'licores'              => '🍸',
+                        'botellas de vino'     => '🍷',
+                        'otras bebidas'        => '🥤',
                     ];
                 @endphp
                 @forelse($products as $product)
@@ -144,13 +159,30 @@
         {{-- ============ PANEL DERECHO: cuenta actual (2/5) ============ --}}
         <div class="xl:col-span-2 bg-white rounded-2xl shadow-sm border border-gray-100 flex flex-col" style="height: calc(100vh - 180px); min-height: 520px;">
 
-            <div class="px-5 pt-5 pb-3 border-b border-gray-100">
+            {{-- Header con resumen comida/bebida --}}
+            <div class="px-5 pt-4 pb-3 border-b border-gray-100">
                 <h2 class="font-bold text-gray-800 text-base">Cuenta Actual</h2>
                 @if($items->isNotEmpty())
-                    <p class="text-xs text-gray-400 mt-0.5">{{ $items->sum('quantity') }} producto(s)</p>
+                    @php
+                        $foodItems  = $items->filter(fn($i) => optional($i->product->category)->type === 'comida');
+                        $drinkItems = $items->filter(fn($i) => optional($i->product->category)->type === 'bebida');
+                    @endphp
+                    <div class="flex flex-wrap gap-2 mt-2">
+                        @if($foodItems->isNotEmpty())
+                        <span class="text-xs bg-orange-50 text-orange-600 border border-orange-200 px-2.5 py-1 rounded-full font-semibold">
+                            🍽️ {{ $foodItems->sum('quantity') }} comida{{ $foodItems->sum('quantity') != 1 ? 's' : '' }}
+                        </span>
+                        @endif
+                        @if($drinkItems->isNotEmpty())
+                        <span class="text-xs bg-blue-50 text-blue-600 border border-blue-200 px-2.5 py-1 rounded-full font-semibold">
+                            🥤 {{ $drinkItems->sum('quantity') }} bebida{{ $drinkItems->sum('quantity') != 1 ? 's' : '' }}
+                        </span>
+                        @endif
+                    </div>
                 @endif
             </div>
 
+            {{-- Lista de ítems --}}
             <div class="flex-1 overflow-y-auto px-4 py-3">
                 @if($items->isEmpty())
                     <div class="flex flex-col items-center justify-center h-full text-gray-400 pb-8">
@@ -159,38 +191,88 @@
                         <p class="text-xs mt-1">Agrega productos desde el panel</p>
                     </div>
                 @else
-                    <div class="space-y-2">
-                        @foreach($items as $item)
-                        <div wire:key="order-item-{{ $item->id }}"
-                             class="flex items-center gap-3 rounded-xl p-3 bg-gray-50 border border-gray-100">
-                            <div class="flex-1 min-w-0">
-                                <div class="font-semibold text-sm text-gray-800 truncate">{{ $item->product->name }}</div>
-                                <div class="text-xs text-gray-400">${{ number_format($item->unit_price, 2) }} c/u</div>
+                    @php
+                        $grouped = $items->groupBy(fn($i) => optional($i->product->category)->type ?? 'otros');
+                        $groupLabels = ['comida' => ['icon' => '🍽️', 'label' => 'Comida'], 'bebida' => ['icon' => '🥤', 'label' => 'Bebidas']];
+                    @endphp
+
+                    @foreach(['comida', 'bebida'] as $type)
+                        @if($grouped->has($type))
+                            {{-- Separador de grupo --}}
+                            <div class="flex items-center gap-2 mb-2 {{ !$loop->first ? 'mt-4' : '' }}">
+                                <span class="text-xs font-bold uppercase tracking-widest text-gray-400">
+                                    {{ $groupLabels[$type]['icon'] }} {{ $groupLabels[$type]['label'] }}
+                                </span>
+                                <div class="flex-1 border-t border-dashed border-gray-200"></div>
                             </div>
-                            <div class="flex items-center gap-1.5 shrink-0">
-                                <button wire:click="removeItem({{ $item->id }})"
-                                        wire:loading.attr="disabled"
-                                        class="w-7 h-7 rounded-lg bg-white border border-gray-300 text-gray-600 font-bold hover:border-red-300 hover:text-red-500 flex items-center justify-center text-base transition disabled:opacity-50">
-                                    −
-                                </button>
-                                <span class="w-6 text-center font-extrabold text-gray-800 text-sm">{{ $item->quantity }}</span>
-                                <button wire:click="addProduct({{ $item->product_id }})"
-                                        wire:loading.attr="disabled"
-                                        class="w-7 h-7 rounded-lg bg-blue-900 text-white font-bold hover:bg-blue-800 flex items-center justify-center text-base transition disabled:opacity-50">
-                                    +
-                                </button>
+
+                            <div class="space-y-2 mb-2">
+                                @foreach($grouped[$type] as $item)
+                                <div wire:key="order-item-{{ $item->id }}"
+                                     x-data="{ showNote: {{ $item->note ? 'true' : 'false' }}, note: @js($item->note ?? '') }"
+                                     class="rounded-xl bg-gray-50 border border-gray-100 overflow-hidden">
+
+                                    {{-- Fila principal --}}
+                                    <div class="flex items-center gap-2 p-3">
+                                        {{-- Nombre y precio --}}
+                                        <div class="flex-1 min-w-0">
+                                            <div class="font-semibold text-sm text-gray-800 leading-tight truncate">{{ $item->product->name }}</div>
+                                            <div class="text-xs text-gray-400 mt-0.5">${{ number_format($item->unit_price, 2) }} c/u</div>
+                                        </div>
+
+                                        {{-- Controles cantidad --}}
+                                        <div class="flex items-center gap-1 shrink-0">
+                                            <button wire:click="removeItem({{ $item->id }})"
+                                                    wire:loading.attr="disabled"
+                                                    class="w-7 h-7 rounded-lg bg-white border border-gray-300 text-gray-600 font-bold hover:border-red-300 hover:text-red-500 flex items-center justify-center text-base transition disabled:opacity-50">
+                                                −
+                                            </button>
+                                            <span class="w-6 text-center font-extrabold text-gray-800 text-sm">{{ $item->quantity }}</span>
+                                            <button wire:click="addProduct({{ $item->product_id }})"
+                                                    wire:loading.attr="disabled"
+                                                    class="w-7 h-7 rounded-lg bg-blue-900 text-white font-bold hover:bg-blue-800 flex items-center justify-center text-base transition disabled:opacity-50">
+                                                +
+                                            </button>
+                                        </div>
+
+                                        {{-- Subtotal --}}
+                                        <div class="w-14 text-right font-bold text-sm text-gray-700 shrink-0">
+                                            ${{ number_format($item->subtotal, 2) }}
+                                        </div>
+
+                                        {{-- Botón nota --}}
+                                        <button @click="showNote = !showNote"
+                                                :class="note ? 'text-blue-500 bg-blue-50 border-blue-200' : 'text-gray-400 bg-white border-gray-200'"
+                                                class="w-7 h-7 rounded-lg border flex items-center justify-center text-base shrink-0 hover:bg-blue-50 hover:text-blue-500 transition"
+                                                title="Agregar nota">
+                                            📝
+                                        </button>
+
+                                        {{-- Eliminar --}}
+                                        <button wire:click="deleteItem({{ $item->id }})"
+                                                wire:confirm="¿Quitar '{{ addslashes($item->product->name) }}' de la cuenta?"
+                                                class="w-7 h-7 rounded-lg bg-red-50 hover:bg-red-100 border border-red-100 text-red-400 hover:text-red-600 flex items-center justify-center text-xs shrink-0 transition">
+                                            ✕
+                                        </button>
+                                    </div>
+
+                                    {{-- Nota expandible --}}
+                                    <div x-show="showNote" x-transition:enter="transition ease-out duration-150"
+                                         x-transition:enter-start="opacity-0 -translate-y-1"
+                                         x-transition:enter-end="opacity-100 translate-y-0"
+                                         class="px-3 pb-3">
+                                        <input x-model="note" type="text"
+                                               placeholder="ej: sin hielo, bien cocido, sin cebolla..."
+                                               @blur="$wire.saveNote({{ $item->id }}, note)"
+                                               @keydown.enter="$wire.saveNote({{ $item->id }}, note); $el.blur()"
+                                               class="w-full text-xs border border-blue-200 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-300 bg-white placeholder-gray-300">
+                                        <p class="text-[10px] text-gray-400 mt-1 ml-1">Presiona Enter o toca fuera para guardar</p>
+                                    </div>
+                                </div>
+                                @endforeach
                             </div>
-                            <div class="w-16 text-right font-bold text-sm text-gray-700 shrink-0">
-                                ${{ number_format($item->subtotal, 2) }}
-                            </div>
-                            <button wire:click="deleteItem({{ $item->id }})"
-                                    wire:confirm="¿Quitar este producto de la cuenta?"
-                                    class="w-6 h-6 rounded-full bg-red-50 hover:bg-red-100 text-red-400 hover:text-red-600 flex items-center justify-center text-xs shrink-0">
-                                ✕
-                            </button>
-                        </div>
-                        @endforeach
-                    </div>
+                        @endif
+                    @endforeach
                 @endif
             </div>
 
@@ -198,11 +280,14 @@
             @if($items->isNotEmpty())
             <div class="px-5 py-4 border-t border-gray-100 bg-gray-50 rounded-b-2xl">
                 <div class="flex justify-between items-center mb-3">
-                    <span class="text-sm text-gray-500">Subtotal ({{ $items->sum('quantity') }} items)</span>
-                    <span class="text-2xl font-extrabold text-blue-900">${{ number_format($order->total, 2) }}</span>
+                    <div>
+                        <span class="text-sm text-gray-500 block">Total</span>
+                        <span class="text-xs text-gray-400">{{ $items->sum('quantity') }} items</span>
+                    </div>
+                    <span class="text-3xl font-extrabold text-blue-900">${{ number_format($order->total, 2) }}</span>
                 </div>
                 <button wire:click="openPayModal"
-                        class="w-full bg-green-600 hover:bg-green-700 text-white py-3 rounded-xl font-bold text-sm shadow-lg shadow-green-200 transition flex items-center justify-center gap-2">
+                        class="w-full bg-green-600 hover:bg-green-700 text-white py-3.5 rounded-xl font-bold text-sm shadow-lg shadow-green-200 transition flex items-center justify-center gap-2">
                     💳 Cobrar ${{ number_format($order->total, 2) }}
                 </button>
             </div>
@@ -343,6 +428,7 @@
             <tr>
                 <td class="qty">{{ $item->quantity }}</td>
                 <td class="name">{{ $item->product->name }}</td>
+                <td class="note">{{ $item->note ?? '' }}</td>
             </tr>
             @endforeach
         </table>
@@ -505,7 +591,11 @@ function printKitchenTicket() {
     rows.forEach(row => {
         const qty  = row.querySelector('.qty').innerText;
         const name = row.querySelector('.name').innerText;
-        itemsHtml += `<tr><td class="qty">${qty}</td><td class="sep">×</td><td class="name">${name}</td></tr>`;
+        const note = row.querySelector('.note')?.innerText?.trim() || '';
+        itemsHtml += `<tr>
+            <td class="qty">${qty}</td><td class="sep">×</td>
+            <td class="name">${name}${note ? `<div class="note-text">⚠ ${note}</div>` : ''}</td>
+        </tr>`;
     });
 
     const win = window.open('', '_blank', 'width=380,height=560,scrollbars=yes');
@@ -526,6 +616,7 @@ function printKitchenTicket() {
         table.items td.qty{font-size:22px;font-weight:900;width:36px;text-align:right;padding-right:6px}
         table.items td.sep{font-size:14px;color:#aaa;width:14px;text-align:center;padding-top:8px}
         table.items td.name{font-size:16px;font-weight:700;line-height:1.3}
+        .note-text{font-size:12px;font-weight:400;color:#c00;margin-top:2px;font-style:italic}
         table.items tr{border-bottom:1px dashed #ddd}
         table.items tr:last-child{border-bottom:none}
         .footer{text-align:center;font-size:10px;color:#aaa;margin-top:14px;border-top:1px dashed #ccc;padding-top:10px;letter-spacing:1px}

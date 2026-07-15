@@ -47,7 +47,9 @@ class OrderDetail extends Component
             ]);
         }
 
+        $this->searchProduct = '';
         $this->syncOrder();
+        $this->dispatch('product-added');
     }
 
     public function removeItem(OrderItem $item): void
@@ -65,6 +67,14 @@ class OrderDetail extends Component
     {
         $item->delete();
         $this->syncOrder();
+    }
+
+    public function saveNote(int $itemId, string $note): void
+    {
+        $item = OrderItem::find($itemId);
+        if ($item && $item->order_id === $this->order?->id) {
+            $item->update(['note' => trim($note) ?: null]);
+        }
     }
 
     private function syncOrder(): void
@@ -156,7 +166,7 @@ class OrderDetail extends Component
             ->orderBy('name')
             ->get();
 
-        $items = $this->order?->items()->with('product')->get() ?? collect();
+        $items = $this->order?->items()->with('product.category')->get() ?? collect();
 
         return view('livewire.orders.order-detail', compact('products', 'categories', 'items'))
             ->layout('layouts.app', ['title' => 'Mesa ' . $this->table->number]);
